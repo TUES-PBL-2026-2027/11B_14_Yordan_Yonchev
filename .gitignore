@@ -1,0 +1,30 @@
+# Maven / Java build output
+target/
+*.class
+*.jar
+*.war
+*.ear
+hs_err_pid*
+
+# IDE & Editor files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+
+# Secrets & local environment config
+.env
+*.pem
+*.key
+
+# Runtime uploads & logs
+uploads/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -11,10 +11,10 @@
 **GoalGrid** е уеб приложение за създаване, организиране и проследяване на футболни турнири. Системата работи като **отворена споделена платформа без потребителски акаунти и автентикация** — всички потребители ползват една обща релационна база данни без ограничения, в която могат да създават отбори, да организират турнири със случаен жребий и да въвеждат резултати от изиграни мачове.
 
 Проектът интегрира практическите изисквания от четири учебни предмета:
-- **ООП (Обектно-ориентирано програмиране):** Чист домейн модел на **Java 20** (без външни тежки фреймуърци като Spring Boot) с енкапсулация, наследяване (`BaseEntity`), абстракция и полиморфизъм.
-- **Разработка на софтуер:** Трислойна REST архитектура и собствена реализация на класически шаблони за дизайн (**Strategy**, **State**, **Observer**, **Factory / Builder**, **DAO / Repository**, **DTO**).
-- **Бази данни:** Релационна SQL база данни (**PostgreSQL 18**) в Docker контейнер, проектирана изцяло по учебната програма (`db-curriculum-2026`): 3NF/BCNF нормализация, съставен първичен ключ за M:N релация, референтни действия (`ON DELETE CASCADE / RESTRICT / SET NULL`), `CHECK` ограничения, `JOIN`, агрегации, `CTE (WITH)` и SQL `VIEW` с прозоречна функция `RANK() OVER`.
-- **ВОТ (Виртуализация и облачни технологии):** Разгръщане на контейнерната среда във виртуална машина с **Rocky Linux** (VirtualBox / KVM-QEMU), мрежова конфигурация (Bridged / Port Forwarding) и защитна стена (`firewalld`).
+- **ООП (Java 25):** Чист домейн модел с енкапсулация, композиция пред дълбоки йерархии на наследяване, абстракция и полиморфизъм.
+- **Разработка на софтуер:** Трислойна архитектура с еднопосочни зависимости (`UI → Logic → Data`), Repository зад интерфейс, Constructor Injection, три целенасочени GoF шаблона (**Strategy**, **State**, **Observer**), Clean Code и **JUnit 5** unit тестове.
+- **Бази данни (`db-curriculum-2026`):** **PostgreSQL 18** в Docker контейнер с 3NF/BCNF нормализация, съставен първичен ключ (`PRIMARY KEY (tournament_id, team_id)`), референтни действия (`ON DELETE CASCADE / RESTRICT / SET NULL`), `CHECK` ограничения, `JOIN`, агрегации, `CTE (WITH)` и SQL `VIEW` с прозоречна функция `RANK() OVER`.
+- **ВОТ:** Разгръщане на контейнерната среда във виртуална машина с **Rocky Linux** (VirtualBox / KVM-QEMU), мрежова конфигурация (Bridged / Port Forwarding) и защитна стена (`firewalld`).
 
 ---
 
@@ -22,11 +22,11 @@
 
 ### 2.1. Управление на футболни отбори (Teams)
 - **Създаване и преглед:** Всеки отбор съдържа *уникално име*, *година на създаване*, *емблема* (качване на снимка или URL адрес) и *име на треньор*.
-- **Редактиране и изтриване:** Отборите могат да се редактират свободно; изтриване е позволено само ако отборът не участва в турнир (гарантирано от PostgreSQL чрез `ON DELETE RESTRICT`).
+- **Редактиране и изтриване:** Отборите могат да се редактират свободно; изтриване е позволено само ако отборът не участва в турнир (гарантирано и чрез SQL `ON DELETE RESTRICT`).
 
 ### 2.2. Управление на турнири и случаен жребий (Tournaments)
 Поддържат се два формата на турнири — **Директни елиминации (`KNOCKOUT`)** и **Лига / Всеки срещу всеки (`LEAGUE`)**:
-1. **Създаване в чернова (`DRAFT`) и избор на отбори:** Потребителят въвежда име, начална дата, избира формат и маркира кои от съществуващите отбори в базата ще участват (4, 8 или 16 отбора за директни елиминации; минимум 3 отбора за лига).
+1. **Създаване в чернова (`DRAFT`) и избор на отбори:** Потребителят въвежда име, начална дата, избира формат и маркира кои от съществуващите отбори в базата ще участват (4, 8 или 16 отбора при елиминации; минимум 3 отбора при лига).
 2. **Потвърждаване (`Confirm`) и автоматичен случаен жребий:**
    - Списъкът с участници се заключва, турнирът преминава в състояние `IN_PROGRESS`, а всички избрани отбори получават статус `ACTIVE` (продължаващи).
    - Системата разбърква избраните отбори на случаен принцип (`Collections.shuffle`).
@@ -39,7 +39,7 @@
   - Загубилият отбор автоматично получава статус `ELIMINATED` (отпаднал).
   - Победителят запазва статус `ACTIVE` (продължаващ) и **автоматично се записва** в съответния слот (`HOME` или `AWAY`) на следващия мач (`next_match_id`). Когато и двата слота на следващия мач се запълнят, той става `SCHEDULED`.
   - При завършване на Финала победителят става `CHAMPION`, а турнирът преминава в `COMPLETED`.
-- **Приключване на мач в Лига:** Допуска се равенство. Таблицата с класиране не съхранява дублирани изчислими стойности в базата, а се изчислява винаги актуално чрез PostgreSQL изглед `VIEW league_standings` (3 т. за победа, 1 т. за равенство, 0 т. за загуба, голова разлика и ранг чрез `RANK() OVER`). След последния мач първият отбор става `CHAMPION`, а турнирът — `COMPLETED`.
+- **Приключване на мач в Лига:** Допуска се равенство. Таблицата с класиране не дублира изчислими стойности в базата, а се изчислява динамично чрез PostgreSQL изглед `VIEW league_standings` (3 т. за победа, 1 т. за равенство, 0 т. за загуба, голова разлика и ранг чрез `RANK() OVER`). След последния мач водачът става `CHAMPION`, а турнирът — `COMPLETED`.
 
 ---
 
@@ -47,30 +47,53 @@
 
 | Слой / Предмет | Избрани технологии | Обосновка и роля |
 | :--- | :--- | :--- |
-| **Frontend** (Уеб UI) | **HTML5, CSS3, Bootstrap 5, Vanilla JavaScript (Fetch API)** | Максимално популярен и тривиален стек без сложни компилатори. Bootstrap 5 предоставя готови таблици, карти, форми и модали, а чистият JS извиква REST API чрез `fetch()`. |
-| **Backend** (ООП, РС) | **Чиста Java 20** (вграден `HttpServer`, `JDBC`, `Jackson` за JSON, Maven) | Без Spring Boot и без ORM — 100% прозрачен ООП код, собствена реализация на шаблоните за дизайн и параметризирани SQL заявки чрез `PreparedStatement`. |
-| **База данни** (БД) | **PostgreSQL 18** + **чист SQL (`setup.sql` / `psql`)** | Стриктно по учебната програма по БД: 3NF/BCNF нормализация, съставен PK, `ON DELETE CASCADE/RESTRICT/SET NULL`, `CHECK`, `JOIN`, агрегации, `CTE` и `VIEW` с window функции. |
+| **Frontend** (Уеб UI) | **HTML5, CSS3, Bootstrap 5, Vanilla JavaScript (Fetch API)** | Максимално популярен и тривиален стек. UI слоят **не съдържа бизнес правила и SQL** — само визуализира данни и извиква REST API чрез `fetch()`. |
+| **Backend** (ООП, РС) | **Чиста Java 25** (JDK `HttpServer`, `JDBC`, `Jackson`, Maven, **JUnit 5**) | Директна обектно-ориентирана реализация с ясни слоеве, зависимости през интерфейси (Constructor Injection), параметризирани `PreparedStatement` заявки и изолирани unit тестове. |
+| **База данни** (БД) | **PostgreSQL 18** + **чист SQL (`setup.sql` / `psql`)** | Стриктно по `db-curriculum-2026`: 3NF/BCNF, съставен PK, `ON DELETE CASCADE/RESTRICT/SET NULL`, `CHECK`, `JOIN`, агрегации, `CTE` и `VIEW` с `RANK() OVER`. |
 | **Контейнери** (БД, ВОТ) | **Docker Engine, Docker Compose, Nginx (Alpine)** | Три контейнера (`frontend`, `backend`, `db` с `pg_isready` healthcheck) във вътрешна мрежа `goalgrid-net` и именовани Docker Volumes (`goalgrid_pgdata`, `uploads_data`). |
-| **Виртуализация** (ВОТ) | **Rocky Linux VM** (VirtualBox / KVM-QEMU), **firewalld**, **SSH** | RHEL-съвместима сървърна виртуална машина (ресурсите се определят според средата при разгръщане), мрежов достъп за портове `80` и `22` и конфигуриран `firewalld`. |
+| **Виртуализация** (ВОТ) | **Rocky Linux VM** (VirtualBox / KVM-QEMU), **firewalld**, **SSH** | RHEL-съвместима сървърна виртуална машина (ресурсите се определят според средата при разгръщане), достъп на портове `80` и `22` и конфигуриран `firewalld`. |
 
 ---
 
-## 4. Системна архитектура и Виртуализация (ВОТ + Docker)
+## 4. Системна архитектура, слоеве и Виртуализация (ВОТ + Docker)
 
-Приложението използва **трислойна (3-Tier) клиент-сървър архитектура**, разгърната във виртуална машина с **Rocky Linux**:
-1. **Презентационен слой (`frontend` — Nginx контейнер):** Обслужва статичните HTML5 / Bootstrap 5 / JS страници на порт `80` и работи като *Reverse Proxy* за `/api/*` и `/uploads/*` към Java 20 контейнера (`:8080`).
-2. **Бизнес слой (`backend` — Java 20 контейнер):** Приема заявки чрез вградения `com.sun.net.httpserver.HttpServer`, изпълнява бизнес логиката и шаблоните за дизайн, управлява SQL транзакции през JDBC и съхранява емблемите на отборите във volume `uploads_data`.
-3. **Слой за данни (`db` — PostgreSQL 18 контейнер):** Стартира се с `pg_isready` healthcheck, зарежда схемата от `setup.sql` и съхранява данните си в именован том `goalgrid_pgdata` (`/var/lib/postgresql`), така че данните се запазват при рестарт на контейнерите.
+Кодът е разделен на **три строго изолирани слоя с еднопосочни зависимости** (`presentation → service / domain → repository interfaces ← data`) без циклични зависимости между пакетите:
+1. **Презентационен слой (`frontend` Nginx + пакет `web`):** Обслужва статичния UI на порт `80` и проксира `/api/*` към `TeamHandler`, `TournamentHandler` и `MatchHandler`. Не съдържа бизнес правила и SQL — само парсва JSON и валидира входните данни на входа (fail fast).
+2. **Бизнес слой (пакети `domain` и `service`):** Съдържа домейн моделите, шаблоните (*Strategy, State, Observer*) и отделните сервизи (`TeamService`, `TournamentService`, `MatchService`). Зависи **само от Repository интерфейсите** и не импортира `java.sql.*`, което позволява подмяна на хранилището без редакция на бизнес логиката.
+3. **Слой за данни (пакет `data.postgres` + PostgreSQL 18 контейнер):** Имплементира Repository интерфейсите с JDBC (`PostgresTeamRepository`, `PostgresTournamentRepository`, `PostgresMatchRepository`) и комуникира с контейнера `db` (`pg_isready` healthcheck, именован том `goalgrid_pgdata`).
+
+**Пакетна структура (`src/main/java/bg/tues/goalgrid/`):**
+```text
+bg.tues.goalgrid
+├── AppMain.java                 # Composition Root (Constructor Injection wiring)
+├── web/                         # Presentation: HTTP Handlers & JSON DTOs (no logic, no SQL)
+├── service/                     # Business Logic: TeamService, TournamentService, MatchService
+│   └── observer/                # MatchResultObserver, BracketProgressionObserver, TournamentCompletionObserver
+├── domain/                      # Core Domain (zero JDBC dependencies)
+│   ├── model/                   # Team, Tournament, TournamentParticipant, Match, enums
+│   ├── state/                   # TournamentState, DraftState, InProgressState, CompletedState
+│   ├── strategy/                # TournamentFormatStrategy, KnockoutStrategy, RoundRobinLeagueStrategy
+│   └── repository/              # TeamRepository, TournamentRepository, MatchRepository (interfaces)
+└── data/
+    ├── postgres/                # PostgresTeamRepository, PostgresTournamentRepository, PostgresMatchRepository
+    └── memory/                  # InMemory*Repository (for fast isolated unit tests)
+```
 
 ```mermaid
 flowchart TB
-  Browser["Клиентски уеб браузър (Потребител без акаунт)"]
+  Browser["Клиентски браузър (HTML5 + Bootstrap 5 + Vanilla JS — без бизнес правила и SQL)"]
 
   subgraph Host["Хост машина (VirtualBox / KVM-QEMU)"]
     subgraph VM["Виртуална машина: Rocky Linux (firewalld: 22/SSH, 80/HTTP)"]
       subgraph Docker["Docker Compose — Вътрешна мрежа goalgrid-net"]
-        Nginx["frontend: Nginx (:80) - HTML5 + Bootstrap 5 + JS"]
-        Backend["backend: Java 20 (:8080) - JDK HttpServer + Design Patterns + JDBC"]
+        Nginx["frontend: Nginx (:80) - Статичен UI + Reverse Proxy /api/*"]
+        subgraph Backend["backend: Чиста Java 25 (:8080)"]
+          Web["Presentation Layer (web) - Handlers & DTOs"]
+          Logic["Business Logic Layer (service + domain) - Services, Patterns, Repo Interfaces"]
+          Data["Data Access Layer (data.postgres) - JDBC Repository Implementations"]
+          Web -->|"DTO / команди"| Logic
+          Data -.->|"implements interfaces"| Logic
+        end
         Postgres[("db: PostgreSQL 18 (:5432) - setup.sql + pg_isready")]
       end
       VolUploads[("Named Volume: uploads_data (Емблеми)")]
@@ -78,10 +101,10 @@ flowchart TB
     end
   end
 
-  Browser -->|"HTTP :80 (UI + Fetch /api/*)"| Nginx
-  Nginx -->|"Reverse Proxy :8080"| Backend
-  Backend -->|"JDBC (PreparedStatement) :5432"| Postgres
-  Backend -.->|"Четене / Запис"| VolUploads
+  Browser -->|"HTTP :80"| Nginx
+  Nginx -->|"Reverse Proxy :8080"| Web
+  Data -->|"JDBC PreparedStatement :5432"| Postgres
+  Data -.->|"Четене / Запис"| VolUploads
   Postgres -.->|"Персистиране"| VolDB
 ```
 
@@ -124,54 +147,55 @@ flowchart LR
 
 ---
 
-## 6. ООП дизайн и Шаблони за дизайн (Чиста Java 20)
+## 6. Принципи на дизайна и Шаблони за дизайн
 
-### 6.1. ООП принципи
-- **Енкапсулация:** Полетата на домейн обектите са `private` и се модифицират само чрез бизнес методи, които пазят валидността на обекта (напр. `Match.recordResult()`, `TournamentParticipant.eliminate()`).
-- **Наследяване:** Абстрактният базов клас `BaseEntity` дефинира общите полета `id` и `createdAt`.
-- **Абстракция и Полиморфизъм:** Сервизният слой работи с абстракции (`TournamentFormatStrategy`, `TournamentState`, `MatchResultObserver`), което позволява единна обработка на различни турнирни формати без разклонени `if/else` блокове.
+### 6.1. Принципи на дизайна и Clean Code
+- **Single Responsibility Principle (SRP):** Всеки клас има една ясна отговорност (описва се с едно изречение без „и“). Няма монолитен „Manager“ клас — логиката е разделена в `TeamService`, `TournamentService`, `MatchService`, отделните стратегии и наблюдатели.
+- **Зависимост от интерфейси и Constructor Injection:** Всички зависимости се подават през конструктора и се свързват в `AppMain` (без скрито `new Postgres...()` вътре в сервизите).
+- **Композиция пред наследяване:** Домейн класовете (`Team`, `Tournament`, `Match`) не изграждат изкуствени йерархии на наследяване; поведението на `Tournament` се композира чрез `TournamentState` и `TournamentFormatStrategy`.
+- **Clean Code:** Именувани константи без магически числа (`POINTS_FOR_WIN = 3`, `MIN_LEAGUE_TEAMS = 3`, `MIN_FOUNDED_YEAR = 1850`), кратки методи, fail-fast валидация и домейн изключения без празни `catch` блокове.
 
-### 6.2. Приложени шаблони за дизайн
-| Шаблон (Pattern) | Класове в проекта | Роля в приложението |
-| :--- | :--- | :--- |
-| **Strategy** *(Поведенчески)* | `TournamentFormatStrategy`, `KnockoutBracketStrategy`, `RoundRobinLeagueStrategy` | Капсулира алгоритъма за случаен жребий и прогресия според формата на турнира (Open/Closed принцип). |
-| **State** *(Поведенчески)* | `TournamentState`, `DraftState`, `InProgressState`, `CompletedState` | Ограничава позволените операции според състоянието на турнира (избор на отбори само в `DRAFT`, еднократно `confirm()`, резултати само в `IN_PROGRESS`). |
-| **Observer** *(Поведенчески)* | `MatchResultObserver`, `BracketProgressionListener`, `TournamentCompletionListener` | Класически GoF Observer в чиста Java 20: при приключване на мач автоматично премества победителя в `nextMatch`, маркира загубилия като `ELIMINATED` и проверява за шампион. |
-| **Factory, Builder & DAO** *(Създаващи / Арх.)* | `StrategyFactory`, `MatchBuilder`, `TeamDao`, `TournamentDao`, `MatchDao` | Избира стратегия по `TournamentFormat`, конструира свързаните мачове в дървото и изолира JDBC SQL достъпа от бизнес логиката. |
+### 6.2. Приложени шаблони за дизайн (Проблем → Шаблон → Защо пасва → Къде е в кода)
 
-### 6.3. UML Клас диаграма — Домейн модел
+Включени са само шаблони, които решават реални проблеми в домейна (без Singleton или излишни класове „за бройка“):
+
+| Шаблон | Реален проблем | Защо пасва (Intent) | Къде е в кода |
+| :--- | :--- | :--- | :--- |
+| **Strategy** | Директните елиминации (4/8/16 отбора, дърво с `nextMatchId`, без равенства) и Лигата (алгоритъм на Бергер, равенства) имат коренно различни правила за жребий и валидация. | Изолира всеки алгоритъм зад общ интерфейс; премахва `if (format == ...)` в `TournamentService` и позволява добавяне на нов формат без промяна на съществуващия код (OCP). | `domain.strategy`: `TournamentFormatStrategy`, `KnockoutStrategy`, `RoundRobinLeagueStrategy` |
+| **State** | Операциите над турнир зависят от фазата му: отбори се избират само в `DRAFT`, `confirm()` се извиква веднъж, а резултати се въвеждат само в `IN_PROGRESS`. | Извежда позволените операции и преходи в отделни класове на състоянията, вместо повтарящи се проверки `if (status != ...)` във всеки метод. | `domain.state`: `TournamentState`, `DraftState`, `InProgressState`, `CompletedState` |
+| **Observer** | Приключването на мач поражда независими странични ефекти: отпадане на загубилия, записване на победителя в `nextMatch` и проверка за шампион. | Разделя записа на резултата от последствията — `MatchService` уведомява регистрираните наблюдатели с `Match`, без да се превръща в God клас. | `service.observer`: `MatchResultObserver`, `BracketProgressionObserver`, `TournamentCompletionObserver` |
+| **Repository** *(Архитектурен)* | Бизнес логиката не трябва да зависи от PostgreSQL/JDBC, за да може хранилището да се подменя и да се тества изолирано. | Поставя интерфейси между логиката и данните: `Postgres*Repository` в продукция и `InMemory*Repository` за unit тестове. | `domain.repository` (интерфейси); `data.postgres` и `data.memory` (имплементации) |
+
+### 6.3. UML Клас диаграма — Домейн модел (композиция, без JDBC течове)
 
 ```mermaid
 classDiagram
   direction LR
 
-  class BaseEntity {
-    «abstract»
-    #Integer id
-    #OffsetDateTime createdAt
-  }
-
   class Team {
+    -Integer teamId
     -String name
     -int foundedYear
     -String emblemUrl
     -String coachName
+    -OffsetDateTime createdAt
   }
 
   class Tournament {
+    -Integer tournamentId
     -String name
     -TournamentFormat format
-    -TournamentStatus status
+    -TournamentState state
     -LocalDate startDate
-    -Team winnerTeam
-    +addTeam(Team team) void
+    -Integer winnerTeamId
+    +addParticipant(Team team) void
     +confirm(TournamentFormatStrategy s) List~Match~
-    +complete(Team champion) void
+    +complete(int championTeamId) void
   }
 
   class TournamentParticipant {
-    -Tournament tournament
-    -Team team
+    -int tournamentId
+    -int teamId
     -ParticipationStatus status
     +activate() void
     +eliminate() void
@@ -179,24 +203,25 @@ classDiagram
   }
 
   class Match {
+    -Integer matchId
+    -int tournamentId
     -MatchStage stage
     -int roundNumber
     -int bracketPosition
+    -Integer homeTeamId
+    -Integer awayTeamId
     -OffsetDateTime matchDate
     -MatchStatus status
     -Integer homeScore
     -Integer awayScore
     -Integer penaltyHomeScore
     -Integer penaltyAwayScore
+    -Integer winnerTeamId
     -Integer nextMatchId
     -MatchSlot nextMatchSlot
-    +recordResult(int h, int a, Integer ph, Integer pa) Team
-    +assignSlot(Team team, MatchSlot slot) void
+    +recordResult(int h, int a, Integer ph, Integer pa, boolean drawAllowed) void
+    +assignTeamToSlot(int teamId, MatchSlot slot) void
   }
-
-  BaseEntity <|-- Team
-  BaseEntity <|-- Tournament
-  BaseEntity <|-- Match
 
   Tournament "1" *-- "0..*" TournamentParticipant : participants
   TournamentParticipant "0..*" --> "1" Team : team
@@ -205,66 +230,55 @@ classDiagram
   Match "0..2" --> "0..1" Match : nextMatchId
 ```
 
-### 6.4. UML Клас диаграма — Шаблони за дизайн
+### 6.4. UML Клас диаграма — Strategy, State, Observer и Repository интерфейси
 
 ```mermaid
 classDiagram
   direction TB
-
-  class StrategyFactory {
-    +getStrategy(TournamentFormat f) TournamentFormatStrategy
-  }
 
   class TournamentFormatStrategy {
     «interface»
     +validateTeams(int count) void
     +generateMatches(Tournament t, List~Team~ teams) List~Match~
   }
-
-  class KnockoutBracketStrategy {
-    +validateTeams(int count) void
-    +generateMatches(Tournament t, List~Team~ teams) List~Match~
-  }
-
-  class RoundRobinLeagueStrategy {
-    +validateTeams(int count) void
-    +generateMatches(Tournament t, List~Team~ teams) List~Match~
-  }
+  class KnockoutStrategy
+  class RoundRobinLeagueStrategy
 
   class TournamentState {
     «interface»
     +addParticipant(Tournament t, Team team) void
-    +confirm(Tournament t) void
-    +recordMatch(Tournament t, Match m) void
+    +confirm(Tournament t, TournamentFormatStrategy s) List~Match~
+    +ensureCanRecordMatch() void
   }
-
   class DraftState
   class InProgressState
   class CompletedState
 
   class MatchResultObserver {
     «interface»
-    +onMatchCompleted(Connection tx, Match m) void
+    +onMatchCompleted(Match completedMatch) void
   }
+  class BracketProgressionObserver
+  class TournamentCompletionObserver
 
-  class BracketProgressionListener {
-    +onMatchCompleted(Connection tx, Match m) void
+  class MatchRepository {
+    «interface»
+    +save(Match m) Match
+    +findById(int id) Optional~Match~
+    +findByTournament(int tid) List~Match~
   }
+  class PostgresMatchRepository
+  class InMemoryMatchRepository
 
-  class TournamentCompletionListener {
-    +onMatchCompleted(Connection tx, Match m) void
-  }
-
-  StrategyFactory ..> TournamentFormatStrategy : creates
-  TournamentFormatStrategy <|.. KnockoutBracketStrategy
+  TournamentFormatStrategy <|.. KnockoutStrategy
   TournamentFormatStrategy <|.. RoundRobinLeagueStrategy
-
   TournamentState <|.. DraftState
   TournamentState <|.. InProgressState
   TournamentState <|.. CompletedState
-
-  MatchResultObserver <|.. BracketProgressionListener
-  MatchResultObserver <|.. TournamentCompletionListener
+  MatchResultObserver <|.. BracketProgressionObserver
+  MatchResultObserver <|.. TournamentCompletionObserver
+  MatchRepository <|.. PostgresMatchRepository
+  MatchRepository <|.. InMemoryMatchRepository
 ```
 
 ---
@@ -272,7 +286,7 @@ classDiagram
 ## 7. Релационна база данни — PostgreSQL 18 модел (`db-curriculum-2026`)
 
 Дизайнът на базата данни използва само концепции от учебната програма по Бази данни на PostgreSQL:
-- **Уроци 01–04 (Релационен модел, релации, ключове и ограничения):** Тип `text` за свободен текст с `CHECK` ограничения за валидни стойности; M:N свързваща таблица `tournament_teams` със **съставен първичен ключ** `PRIMARY KEY (tournament_id, team_id)` и явни референтни действия (`ON DELETE CASCADE`, `ON DELETE RESTRICT`, `ON DELETE SET NULL`).
+- **Уроци 01–04:** Тип `text` за свободен текст с `CHECK` ограничения; M:N свързваща таблица `tournament_teams` със **съставен първичен ключ** `PRIMARY KEY (tournament_id, team_id)` и референтни действия (`ON DELETE CASCADE`, `ON DELETE RESTRICT`, `ON DELETE SET NULL`).
 - **Урок 05 (Нормализация в 3NF / BCNF):** Таблицата `tournament_teams` не съхранява денормализирани броячи за победи, голове и точки (избягват се update аномалии).
 - **Уроци 06–09 (`JOIN`, агрегации, `CTE`, `VIEW` и Window функции):**
   - Елиминационното дърво се обхожда чрез рефлексивен `LEFT JOIN` върху `matches.next_match_id`.
@@ -342,33 +356,34 @@ erDiagram
 sequenceDiagram
   autonumber
   actor U as Потребител (Браузър)
-  participant H as Java 20 HttpHandler
-  participant S as Tournament / Match Service
-  participant St as KnockoutBracketStrategy
-  participant Obs as BracketProgressionListener
-  participant DB as PostgreSQL 18 (JDBC DAO)
+  participant H as HTTP Handler (web)
+  participant TS as TournamentService
+  participant MS as MatchService
+  participant St as KnockoutStrategy
+  participant Obs as BracketProgressionObserver
+  participant Repo as Repository Interfaces
 
-  Note over U,DB: Сценарий А: Потвърждаване на турнир и случаен жребий (Confirm)
+  Note over U,Repo: Сценарий А: Потвърждаване на турнир и случаен жребий (Confirm)
   U->>H: POST /api/tournaments/{id}/confirm
-  H->>S: confirmTournament(id)
-  S->>DB: SELECT турнир (DRAFT) + участници (JOIN teams)
-  S->>St: generateMatches(tournament, teams)
+  H->>TS: confirmTournament(id)
+  TS->>Repo: findTournament(id) + findParticipants(id)
+  TS->>St: generateMatches(tournament, teams)
   St->>St: Collections.shuffle(teams) - случаен жребий
-  St-->>S: Свързано дърво от мачове (QF -> SF -> Final)
-  S->>DB: BEGIN -> INSERT matches -> UPDATE status IN_PROGRESS -> COMMIT
-  S-->>H: TournamentDetailDTO (JSON)
+  St-->>TS: Свързано дърво от мачове (QF -> SF -> Final)
+  TS->>Repo: saveMatches(matches) + updateStatus(IN_PROGRESS)
+  TS-->>H: TournamentDetailDTO (JSON)
   H-->>U: 200 OK (Визуализация на схемата)
 
-  Note over U,DB: Сценарий Б: Приключване на мач и автоматично класиране напред
+  Note over U,Repo: Сценарий Б: Приключване на мач и автоматично класиране напред
   U->>H: PATCH /api/matches/{matchId}/result
-  H->>S: recordMatchResult(matchId, dto)
-  S->>DB: SELECT мач (SCHEDULED) в SQL транзакция
-  S->>S: match.recordResult() -> определя Победител и Загубил
-  S->>Obs: onMatchCompleted(txConnection, match)
-  Obs->>DB: UPDATE tournament_teams SET status = ELIMINATED (загубил)
-  Obs->>DB: UPDATE matches SET home/away = победител за next_match_id
-  Obs->>DB: COMMIT транзакция
-  S-->>H: MatchResponseDTO (JSON)
+  H->>MS: recordResult(matchId, dto)
+  MS->>Repo: findMatch(matchId) + findTournament(tournamentId)
+  MS->>MS: state.ensureCanRecordMatch() + match.recordResult()
+  MS->>Repo: updateMatch(match)
+  MS->>Obs: onMatchCompleted(match)
+  Obs->>Repo: updateParticipantStatus(loserId, ELIMINATED)
+  Obs->>Repo: assignWinnerToNextMatch(nextMatchId, slot, winnerId)
+  MS-->>H: MatchResponseDTO (JSON)
   H-->>U: 200 OK (Обновена схема / VIEW класиране)
 ```
 
@@ -405,7 +420,41 @@ stateDiagram-v2
 | `GET / POST` | `/api/teams` | Списък с всички отбори / Създаване на нов отбор (име, година, емблема, треньор). |
 | `PUT / DELETE` | `/api/teams/{id}` | Редакция на отбор / Изтриване на отбор (защитено чрез `ON DELETE RESTRICT`). |
 | `GET / POST` | `/api/tournaments` | Списък с турнири / Създаване на нов турнир в чернова (`DRAFT`). |
-| `POST` | `/api/tournaments/{id}/teams` | Избор на участващи отбори в `tournament_teams` за `DRAFT` турнир. |
+| `POST` | `/api/tournaments/{id}/teams` | Избор на участващи отбори в `tournament_teams` (позволено само в `DRAFT`). |
 | `POST` | `/api/tournaments/{id}/confirm` | Потвърждаване на турнира и генериране на мачовете на случаен принцип. |
 | `GET` | `/api/tournaments/{id}/bracket` | Извличане на елиминационната схема или класирането от `VIEW league_standings`. |
-| `PATCH` | `/api/matches/{id}/result` | Въвеждане на резултат в транзакция и автоматично обновяване на прогреса. |
+| `PATCH` | `/api/matches/{id}/result` | Въвеждане на резултат от приключен мач и уведомяване на наблюдателите. |
+
+---
+
+## 10. Стратегия за тестване, Архитектурни решения и Стартиране
+
+### 10.1. Unit тестване (JUnit 5 + In-Memory Repositories)
+Бизнес логиката се тества изолирано чрез **JUnit 5** върху `InMemory*Repository` (без нужда от работещ PostgreSQL или Docker), покривайки нормални сценарии, гранични случаи и невалидни входове:
+- `confirmKnockoutTournament_withNonPowerOfTwoTeams_throwsException`
+- `confirmTournament_whenAlreadyInProgress_throwsInvalidStateException`
+- `addParticipant_afterTournamentConfirmed_throwsInvalidStateException`
+- `recordKnockoutResult_drawWithoutPenalties_throwsIllegalArgumentException`
+- `recordMatchResult_advancesWinnerToNextMatchAndEliminatesLoser`
+- `generateLeagueSchedule_withOddNumberOfTeams_pairsEveryTeamOnce`
+
+### 10.2. Ключови архитектурни решения (Избрано vs Отхвърлено)
+| Решение | Избрано | Отхвърлено |
+| :--- | :--- | :--- |
+| **Достъп до данните** | **Repository интерфейси + JDBC слой** — бизнес логиката не съдържа SQL; в продукция се подава `Postgres*Repository`, а при тестове — `InMemory*Repository`. | **Директен SQL в сервизите или UI** — смесва слоевете, обвързва логиката с конкретна БД и прави изолираните unit тестове невъзможни без работещ PostgreSQL. |
+| **Класиране в Лига** | **SQL `VIEW league_standings`** (`CTE` + `LEFT JOIN` + `GROUP BY` + `RANK() OVER`) — стриктна 3NF без update аномалии. | **Колони `points / wins / goals` в `tournament_teams`** — дублиране на изчислими данни (нарушава 3NF). |
+| **Разширяемост („What if?“)** | **Strategy + State + Observer + Repository** — нов формат на турнир или ново хранилище се добавят с нов клас без промяна на сервизите. | **Един `TournamentManager` с `if/else`** — нарушава SRP/OCP и затруднява поддръжката. |
+
+### 10.3. Планирани команди за стартиране и тестване (Фаза 2+)
+> *Забележка: Настоящото хранилище съдържа документацията за **Фаза 1 (Планиране)** и `.gitignore`. След реализацията във Фаза 2 проектът ще се стартира и тества с командите по-долу:*
+
+```bash
+# 1. Конфигурация на локалните променливи (.env не се пази в Git)
+cp .env.example .env
+
+# 2. Стартиране на PostgreSQL 18, Java 25 Backend и Nginx Frontend
+docker compose up -d --build
+
+# 3. Стартиране на всички JUnit 5 unit тестове с една команда
+mvn test
+```
