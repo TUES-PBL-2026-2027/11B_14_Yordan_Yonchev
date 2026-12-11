@@ -1,8 +1,11 @@
 # GoalGrid — Уеб система за футболни турнири
 
-> **Фаза 1: Plan — Планиране на софтуерен проект**  
+> **Фаза 1: Plan — Планиране и Моделиране на софтуерен проект**  
 > **Изготвил:** Йордан Йончев, 11Б клас, №14 (`11B_14_Yordan_Yonchev`)  
-> **Готов PDF документ за предаване:** [docs/Phase1_Plan_11B_14_Yordan_Yonchev.pdf](docs/Phase1_Plan_11B_14_Yordan_Yonchev.pdf)
+> **Документи за предаване:**  
+> - Фаза 1 — Планиране: [docs/Phase1_Plan_11B_14_Yordan_Yonchev.pdf](docs/Phase1_Plan_11B_14_Yordan_Yonchev.pdf)  
+> - Фаза 1 — Моделиране (E/R модел и SQL схема): [docs/Phase1_Modeling_11B_14_Yordan_Yonchev.pdf](docs/Phase1_Modeling_11B_14_Yordan_Yonchev.pdf)  
+> - Идемпотентен PostgreSQL 18 DDL скрипт: [db/setup.sql](db/setup.sql)
 
 ---
 
@@ -14,7 +17,7 @@
 - **ООП (Java 25):** Чист домейн модел с енкапсулация, композиция пред дълбоки йерархии на наследяване, абстракция и полиморфизъм.
 - **Разработка на софтуер:** Трислойна архитектура с еднопосочни зависимости (`UI → Logic → Data`), Repository зад интерфейс, Constructor Injection, три целенасочени GoF шаблона (**Strategy**, **State**, **Observer**), Clean Code и **JUnit 5** unit тестове.
 - **Бази данни (`db-curriculum-2026`):** **PostgreSQL 18** в Docker контейнер с 3NF/BCNF нормализация, съставен първичен ключ (`PRIMARY KEY (tournament_id, team_id)`), референтни действия (`ON DELETE CASCADE / RESTRICT / SET NULL`), `CHECK` ограничения, `JOIN`, агрегации, `CTE (WITH)` и SQL `VIEW` с прозоречна функция `RANK() OVER`.
-- **ВОТ:** Разгръщане на контейнерната среда във виртуална машина с **Rocky Linux** (VirtualBox / KVM-QEMU), мрежова конфигурация (Bridged / Port Forwarding) и защитна стена (`firewalld`).
+- **ВОТ:** Разгръщане в стандартен **Kubernetes (`k8s` / `kubeadm`)** клъстер върху виртуална машина с **Rocky Linux** (`Ingress`, `Deployment`, `StatefulSet`, `PVC`, `ConfigMap`, `Secret`, `firewalld`).
 
 ---
 
@@ -50,17 +53,17 @@
 | **Frontend** (Уеб UI) | **HTML5, CSS3, Bootstrap 5, Vanilla JavaScript (Fetch API)** | Максимално популярен и тривиален стек. UI слоят **не съдържа бизнес правила и SQL** — само визуализира данни и извиква REST API чрез `fetch()`. |
 | **Backend** (ООП, РС) | **Чиста Java 25** (JDK `HttpServer`, `JDBC`, `Jackson`, Maven, **JUnit 5**) | Директна обектно-ориентирана реализация с ясни слоеве, зависимости през интерфейси (Constructor Injection), параметризирани `PreparedStatement` заявки и изолирани unit тестове. |
 | **База данни** (БД) | **PostgreSQL 18** + **чист SQL (`setup.sql` / `psql`)** | Стриктно по `db-curriculum-2026`: 3NF/BCNF, съставен PK, `ON DELETE CASCADE/RESTRICT/SET NULL`, `CHECK`, `JOIN`, агрегации, `CTE` и `VIEW` с `RANK() OVER`. |
-| **Контейнери** (БД, ВОТ) | **Docker Engine, Docker Compose, Nginx (Alpine)** | Три контейнера (`frontend`, `backend`, `db` с `pg_isready` healthcheck) във вътрешна мрежа `goalgrid-net` и именовани Docker Volumes (`goalgrid_pgdata`, `uploads_data`). |
-| **Виртуализация** (ВОТ) | **Rocky Linux VM** (VirtualBox / KVM-QEMU), **firewalld**, **SSH** | RHEL-съвместима сървърна виртуална машина (ресурсите се определят според средата при разгръщане), достъп на портове `80` и `22` и конфигуриран `firewalld`. |
+| **Контейнери и оркестрация** (БД, ВОТ) | **Kubernetes (`k8s` / `kubeadm`), Docker & Docker Compose, Nginx** | Стандартен Kubernetes (Namespace `goalgrid`): `Ingress`, `Deployment` (×2 реплики за `frontend`/`backend` с health probes), `StatefulSet` + `PVC` за PostgreSQL 18; `docker compose` за локална разработка. |
+| **Виртуализация** (ВОТ) | **Rocky Linux VM** (VirtualBox / KVM-QEMU), **containerd**, **firewalld**, **SSH** | RHEL-съвместима сървърна ВМ (ресурсите се определят според средата при разгръщане), хостваща Kubernetes (`kubeadm`, `kubelet`, `kubectl`) и защитна стена `firewalld`. |
 
 ---
 
-## 4. Системна архитектура, слоеве и Виртуализация (ВОТ + Docker)
+## 4. Системна архитектура, слоеве и Kubernetes (`k8s`)
 
-Кодът е разделен на **три строго изолирани слоя с еднопосочни зависимости** (`presentation → service / domain → repository interfaces ← data`) без циклични зависимости между пакетите:
-1. **Презентационен слой (`frontend` Nginx + пакет `web`):** Обслужва статичния UI на порт `80` и проксира `/api/*` към `TeamHandler`, `TournamentHandler` и `MatchHandler`. Не съдържа бизнес правила и SQL — само парсва JSON и валидира входните данни на входа (fail fast).
-2. **Бизнес слой (пакети `domain` и `service`):** Съдържа домейн моделите, шаблоните (*Strategy, State, Observer*) и отделните сервизи (`TeamService`, `TournamentService`, `MatchService`). Зависи **само от Repository интерфейсите** и не импортира `java.sql.*`, което позволява подмяна на хранилището без редакция на бизнес логиката.
-3. **Слой за данни (пакет `data.postgres` + PostgreSQL 18 контейнер):** Имплементира Repository интерфейсите с JDBC (`PostgresTeamRepository`, `PostgresTournamentRepository`, `PostgresMatchRepository`) и комуникира с контейнера `db` (`pg_isready` healthcheck, именован том `goalgrid_pgdata`).
+Кодът е разделен на **три строго изолирани слоя с еднопосочни зависимости** (`presentation → service / domain → repository interfaces ← data`) и се разгръща в стандартен **Kubernetes (`k8s`)** клъстер върху **Rocky Linux VM** (Namespace `goalgrid`):
+1. **Входна точка и Презентационен слой (`Ingress` + `frontend` Deployment ×2):** Kubernetes **Ingress Controller** на порт `80` рутира `/` към `frontend-svc` (Nginx Pod-ове с HTML5/Bootstrap 5/JS) и `/api/*` директно към `backend-svc`. UI слоят не съдържа бизнес правила и SQL.
+2. **Бизнес слой (`backend` Deployment ×2, Java 25):** Две stateless реплики за Load Balancing и Self-Healing, с Liveness/Readiness проби към `GET /api/health`. Сервизите зависят **само от Repository интерфейсите** и не импортират `java.sql.*`.
+3. **Слой за данни (`postgres` StatefulSet ×1 + `PVC`):** PostgreSQL 18 е достъпен единствено вътрешно през `ClusterIP` Service (`postgres-svc:5432`), с `ConfigMap` за `db/setup.sql`, `Secret` за креденшъли, `pg_isready` проби и `PersistentVolumeClaim` (`postgres-pvc`).
 
 **Пакетна структура (`src/main/java/bg/tues/goalgrid/`):**
 ```text
@@ -84,28 +87,27 @@ flowchart TB
   Browser["Клиентски браузър (HTML5 + Bootstrap 5 + Vanilla JS — без бизнес правила и SQL)"]
 
   subgraph Host["Хост машина (VirtualBox / KVM-QEMU)"]
-    subgraph VM["Виртуална машина: Rocky Linux (firewalld: 22/SSH, 80/HTTP)"]
-      subgraph Docker["Docker Compose — Вътрешна мрежа goalgrid-net"]
-        Nginx["frontend: Nginx (:80) - Статичен UI + Reverse Proxy /api/*"]
-        subgraph Backend["backend: Чиста Java 25 (:8080)"]
-          Web["Presentation Layer (web) - Handlers & DTOs"]
-          Logic["Business Logic Layer (service + domain) - Services, Patterns, Repo Interfaces"]
-          Data["Data Access Layer (data.postgres) - JDBC Repository Implementations"]
-          Web -->|"DTO / команди"| Logic
-          Data -.->|"implements interfaces"| Logic
+    subgraph VM["Виртуална машина: Rocky Linux (firewalld: 22/SSH, 80/HTTP) + containerd + kubeadm"]
+      subgraph K8s["Kubernetes Cluster (k8s) — Namespace: goalgrid"]
+        Ingress["Ingress Controller (:80) - / -> frontend-svc | /api/* -> backend-svc"]
+        FrontSvc["Service: frontend-svc (ClusterIP :80) - Deployment: frontend (Nginx ×2)"]
+        subgraph BackDep["Service: backend-svc (:8080) - Deployment: backend (Java 25 ×2, /api/health)"]
+          Web["web (Handlers & DTOs)"] --> Logic["service + domain (Patterns & Repo Interfaces)"]
+          Data["data.postgres (JDBC)"] -.->|"implements"| Logic
         end
-        Postgres[("db: PostgreSQL 18 (:5432) - setup.sql + pg_isready")]
+        PgSvc["Service: postgres-svc (ClusterIP :5432)"]
+        PgSet[("StatefulSet: postgres (PostgreSQL 18 ×1) - pg_isready + ConfigMap + Secret")]
+        PVC[("PersistentVolumeClaim: postgres-pvc (/var/lib/postgresql)")]
       end
-      VolUploads[("Named Volume: uploads_data (Емблеми)")]
-      VolDB[("Named Volume: goalgrid_pgdata (/var/lib/postgresql)")]
     end
   end
 
-  Browser -->|"HTTP :80"| Nginx
-  Nginx -->|"Reverse Proxy :8080"| Web
-  Data -->|"JDBC PreparedStatement :5432"| Postgres
-  Data -.->|"Четене / Запис"| VolUploads
-  Postgres -.->|"Персистиране"| VolDB
+  Browser -->|"HTTP :80"| Ingress
+  Ingress -->|"/"| FrontSvc
+  Ingress -->|"/api/*"| Web
+  Data -->|"JDBC :5432"| PgSvc
+  PgSvc --> PgSet
+  PgSet -.->|"mount"| PVC
 ```
 
 ---
@@ -287,7 +289,7 @@ classDiagram
 
 Дизайнът на базата данни използва само концепции от учебната програма по Бази данни на PostgreSQL:
 - **Уроци 01–04:** Тип `text` за свободен текст с `CHECK` ограничения; M:N свързваща таблица `tournament_teams` със **съставен първичен ключ** `PRIMARY KEY (tournament_id, team_id)` и референтни действия (`ON DELETE CASCADE`, `ON DELETE RESTRICT`, `ON DELETE SET NULL`).
-- **Урок 05 (Нормализация в 3NF / BCNF):** Таблицата `tournament_teams` не съхранява денормализирани броячи за победи, голове и точки (избягват се update аномалии).
+- **Нормализация в 3NF / BCNF:** Таблицата `tournament_teams` не съхранява денормализирани броячи за победи, голове и точки (избягват се update аномалии).
 - **Уроци 06–09 (`JOIN`, агрегации, `CTE`, `VIEW` и Window функции):**
   - Елиминационното дърво се обхожда чрез рефлексивен `LEFT JOIN` върху `matches.next_match_id`.
   - Класирането в Лига се извлича чрез изглед `VIEW league_standings`, изграден с `CTE (WITH)`, `LEFT JOIN` (запазва отборите с 0 изиграни мача), `GROUP BY` / `COUNT` / `SUM` и прозоречна функция `RANK() OVER (PARTITION BY tournament_id ORDER BY points DESC, goal_diff DESC, goals_for DESC)`.
@@ -424,6 +426,7 @@ stateDiagram-v2
 | `POST` | `/api/tournaments/{id}/confirm` | Потвърждаване на турнира и генериране на мачовете на случаен принцип. |
 | `GET` | `/api/tournaments/{id}/bracket` | Извличане на елиминационната схема или класирането от `VIEW league_standings`. |
 | `PATCH` | `/api/matches/{id}/result` | Въвеждане на резултат от приключен мач и уведомяване на наблюдателите. |
+| `GET` | `/api/health` | Health-check за Kubernetes Liveness и Readiness проби. |
 
 ---
 
@@ -446,15 +449,18 @@ stateDiagram-v2
 | **Разширяемост („What if?“)** | **Strategy + State + Observer + Repository** — нов формат на турнир или ново хранилище се добавят с нов клас без промяна на сервизите. | **Един `TournamentManager` с `if/else`** — нарушава SRP/OCP и затруднява поддръжката. |
 
 ### 10.3. Планирани команди за стартиране и тестване (Фаза 2+)
-> *Забележка: Настоящото хранилище съдържа документацията за **Фаза 1 (Планиране)** и `.gitignore`. След реализацията във Фаза 2 проектът ще се стартира и тества с командите по-долу:*
+> *Забележка: Настоящото хранилище съдържа документацията за **Фаза 1 (Планиране и Моделиране)**, `db/setup.sql` и `.gitignore`. След реализацията във Фаза 2 проектът ще се стартира и тества с командите по-долу:*
 
 ```bash
-# 1. Конфигурация на локалните променливи (.env не се пази в Git)
+# Локална разработка (Docker Compose) и инициализация на PostgreSQL 18 схемата
 cp .env.example .env
-
-# 2. Стартиране на PostgreSQL 18, Java 25 Backend и Nginx Frontend
 docker compose up -d --build
+psql -U postgres -d goalgrid -f db/setup.sql
 
-# 3. Стартиране на всички JUnit 5 unit тестове с една команда
+# Разгръщане в стандартен Kubernetes (k8s) клъстер на Rocky Linux VM
+kubectl apply -f k8s/
+kubectl get pods,svc,ingress -n goalgrid
+
+# Стартиране на всички JUnit 5 unit тестове с една команда
 mvn test
 ```
