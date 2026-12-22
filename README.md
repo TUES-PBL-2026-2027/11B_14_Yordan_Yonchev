@@ -1,11 +1,12 @@
 # GoalGrid — Уеб система за футболни турнири
 
-> **Фаза 1: Plan — Планиране и Моделиране на софтуерен проект**  
+> **Фаза 2: Code — Backend имплементация (Java 25 + PostgreSQL 18)**  
 > **Изготвил:** Йордан Йончев, 11Б клас, №14 (`11B_14_Yordan_Yonchev`)  
-> **Документи за предаване:**  
+> **Документи и артефакти:**  
 > - Фаза 1 — Планиране: [docs/Phase1_Plan_11B_14_Yordan_Yonchev.pdf](docs/Phase1_Plan_11B_14_Yordan_Yonchev.pdf)  
 > - Фаза 1 — Моделиране (E/R модел и SQL схема): [docs/Phase1_Modeling_11B_14_Yordan_Yonchev.pdf](docs/Phase1_Modeling_11B_14_Yordan_Yonchev.pdf)  
-> - Идемпотентен PostgreSQL 18 DDL скрипт: [db/setup.sql](db/setup.sql)
+> - Идемпотентен PostgreSQL 18 DDL скрипт: [db/setup.sql](db/setup.sql)  
+> - Backend код и тестове: `src/main/java/bg/tues/goalgrid/`, `src/test/java/bg/tues/goalgrid/`, `pom.xml`, `Dockerfile`, `docker-compose.yml`
 
 ---
 
@@ -29,11 +30,12 @@
 
 ### 2.2. Управление на турнири и случаен жребий (Tournaments)
 Поддържат се два формата на турнири — **Директни елиминации (`KNOCKOUT`)** и **Лига / Всеки срещу всеки (`LEAGUE`)**:
-1. **Създаване в чернова (`DRAFT`) и избор на отбори:** Потребителят въвежда име, начална дата, избира формат и маркира кои от съществуващите отбори в базата ще участват (4, 8 или 16 отбора при елиминации; минимум 3 отбора при лига).
+1. **Създаване в чернова (`DRAFT`) и избор на отбори:** Потребителят въвежда име, начална дата, избира формат и маркира кои от съществуващите отбори в базата ще участват (от **2 до 16 отбора** при елиминации; минимум 3 отбора при лига).
+   - **Предупреждение при нечетен брой (или не-степен на 2) отбори в елиминации:** Докато потребителят подбира отбори, бизнес логиката (`KnockoutStrategy.evaluateTeamSelection`) връща предупреждение (`selectionEvaluation.warnings` с код `ODD_TEAM_COUNT_BYE` или `NON_POWER_OF_TWO_BYE`), че ако броят остане така, един или повече отбори ще бъдат поставени директно в следващия кръг (служебно класиране / bye — напр. при 3 отбора победителят от Отбор 1 срещу Отбор 2 играе директно срещу Отбор 3).
 2. **Потвърждаване (`Confirm`) и автоматичен случаен жребий:**
    - Списъкът с участници се заключва, турнирът преминава в състояние `IN_PROGRESS`, а всички избрани отбори получават статус `ACTIVE` (продължаващи).
    - Системата разбърква избраните отбори на случаен принцип (`Collections.shuffle`).
-   - **При Директни елиминации:** Генерира се цялото дърво на турнира (напр. при 8 отбора: 4 Четвъртфинала → 2 Полуфинала → 1 Финал). Първият кръг се попълва със случайните двойки отбори (`SCHEDULED`), а следващите фази се създават предварително като празни слотове (`PENDING_TEAMS`), свързани чрез `next_match_id` и позиция (`HOME` / `AWAY`).
+   - **При Директни елиминации:** Генерира се цялото дърво на турнира (напр. при 8 отбора: 4 Четвъртфинала → 2 Полуфинала → 1 Финал). При непълен брой (напр. 3, 5, 6, 7 отбора) излишните места до следващата степен на 2 се запълват със служебно класиране (bye), като отборите се поставят директно в слот (`HOME`/`AWAY`) на втория кръг (мачовете с 1 чакащ отбор остават `PENDING_TEAMS` с `hasByeSlot=true`, а с 2 bye отбора стават директно `SCHEDULED`).
    - **При Лига (Всеки срещу всеки):** Чрез кръговия алгоритъм на Бергер се генерират всички кръгове и мачове със случайно разпределени домакинства и дати.
 
 ### 2.3. Мачове, резултати и проследяване на прогреса (Matches)
@@ -420,11 +422,18 @@ stateDiagram-v2
 | HTTP Метод | Крайна точка (Endpoint) | Описание |
 | :--- | :--- | :--- |
 | `GET / POST` | `/api/teams` | Списък с всички отбори / Създаване на нов отбор (име, година, емблема, треньор). |
-| `PUT / DELETE` | `/api/teams/{id}` | Редакция на отбор / Изтриване на отбор (защитено чрез `ON DELETE RESTRICT`). |
+| `GET / PUT / DELETE` | `/api/teams/{id}` | Преглед / Редакция / Изтриване на отбор (защитено чрез `ON DELETE RESTRICT`). |
+| `POST` | `/api/teams/{id}/emblem` | Качване на изображение за емблема (PNG/JPEG/WEBP/SVG до 2 MB). |
+| `GET` | `/api/uploads/{filename}` | Връщане на качена емблема. |
 | `GET / POST` | `/api/tournaments` | Списък с турнири / Създаване на нов турнир в чернова (`DRAFT`). |
-| `POST` | `/api/tournaments/{id}/teams` | Избор на участващи отбори в `tournament_teams` (позволено само в `DRAFT`). |
-| `POST` | `/api/tournaments/{id}/confirm` | Потвърждаване на турнира и генериране на мачовете на случаен принцип. |
+| `GET` | `/api/tournaments/validate-selection?format=...&teamCount=...` | Проверка на живо за предупреждения (напр. нечетен брой отбори при елиминации) още преди потвърждаване. |
+| `GET / DELETE` | `/api/tournaments/{id}` | Детайли за турнир (включително `selectionEvaluation`) / Изтриване на турнир. |
+| `POST / PUT` | `/api/tournaments/{id}/teams` | Добавяне / Замяна на участващи отбори в `tournament_teams` (позволено само в `DRAFT`). |
+| `DELETE` | `/api/tournaments/{id}/teams/{teamId}` | Премахване на отбор от турнир в `DRAFT`. |
+| `GET` | `/api/tournaments/{id}/selection-warning` | Връща предупреждения за текущия избор (или подаден `?teamCount=N`). |
+| `POST` | `/api/tournaments/{id}/confirm` | Потвърждаване на турнира и генериране на мачовете на случаен принцип (включително директно поставяне / bye при нечетен брой или не-степен на 2). |
 | `GET` | `/api/tournaments/{id}/bracket` | Извличане на елиминационната схема или класирането от `VIEW league_standings`. |
+| `GET` | `/api/matches/{id}` | Детайли за конкретен мач. |
 | `PATCH` | `/api/matches/{id}/result` | Въвеждане на резултат от приключен мач и уведомяване на наблюдателите. |
 | `GET` | `/api/health` | Health-check за Kubernetes Liveness и Readiness проби. |
 
@@ -433,13 +442,12 @@ stateDiagram-v2
 ## 10. Стратегия за тестване, Архитектурни решения и Стартиране
 
 ### 10.1. Unit тестване (JUnit 5 + In-Memory Repositories)
-Бизнес логиката се тества изолирано чрез **JUnit 5** върху `InMemory*Repository` (без нужда от работещ PostgreSQL или Docker), покривайки нормални сценарии, гранични случаи и невалидни входове:
-- `confirmKnockoutTournament_withNonPowerOfTwoTeams_throwsException`
-- `confirmTournament_whenAlreadyInProgress_throwsInvalidStateException`
-- `addParticipant_afterTournamentConfirmed_throwsInvalidStateException`
-- `recordKnockoutResult_drawWithoutPenalties_throwsIllegalArgumentException`
-- `recordMatchResult_advancesWinnerToNextMatchAndEliminatesLoser`
-- `generateLeagueSchedule_withOddNumberOfTeams_pairsEveryTeamOnce`
+Бизнес логиката се тества изолирано чрез **JUnit 5** върху `InMemory*Repository` (без нужда от работещ PostgreSQL или Docker), покривайки нормални сценарии, гранични случаи и невалидни входове (**39 unit теста**):
+- `KnockoutStrategyTest`: валидация на диапазона `2..16`, липса на warning при степени на 2 (`2, 4, 8, 16`), warning `ODD_TEAM_COUNT_BYE` при нечетен брой (с конкретен пример при 3 отбора), warning `NON_POWER_OF_TWO_BYE` при четен не-степен на 2 (`6, 10, 12, 14`), коректна bye схема за всяко N ∈ [2..16] (`N - 1` мача, всеки отбор точно веднъж).
+- `TournamentServiceTest`: динамично включване/изключване на warning при промяна на избраните отбори (`2 → 3 → 4 → 3`) и State Pattern защита след `confirm()`.
+- `MatchServiceAndObserverTest`: равенство без дузпи в елиминации (`IllegalArgumentException`), завършване на 3-отборен и 5-отборен елиминационен турнир с bye до шампион, 8-отборен турнир, 3-отборна лига с равенство и класиране.
+- `RoundRobinLeagueStrategyTest`: алгоритъм на Бергер за четен и нечетен брой отбори.
+- `TeamServiceTest`: CRUD, дублирани имена, невалидни полета и защита при изтриване на отбор, участващ в турнир.
 
 ### 10.2. Ключови архитектурни решения (Избрано vs Отхвърлено)
 | Решение | Избрано | Отхвърлено |
@@ -448,19 +456,19 @@ stateDiagram-v2
 | **Класиране в Лига** | **SQL `VIEW league_standings`** (`CTE` + `LEFT JOIN` + `GROUP BY` + `RANK() OVER`) — стриктна 3NF без update аномалии. | **Колони `points / wins / goals` в `tournament_teams`** — дублиране на изчислими данни (нарушава 3NF). |
 | **Разширяемост („What if?“)** | **Strategy + State + Observer + Repository** — нов формат на турнир или ново хранилище се добавят с нов клас без промяна на сервизите. | **Един `TournamentManager` с `if/else`** — нарушава SRP/OCP и затруднява поддръжката. |
 
-### 10.3. Планирани команди за стартиране и тестване (Фаза 2+)
-> *Забележка: Настоящото хранилище съдържа документацията за **Фаза 1 (Планиране и Моделиране)**, `db/setup.sql` и `.gitignore`. След реализацията във Фаза 2 проектът ще се стартира и тества с командите по-долу:*
+### 10.3. Команди за стартиране и тестване (Фаза 2)
 
 ```bash
-# Локална разработка (Docker Compose) и инициализация на PostgreSQL 18 схемата
+# Локална разработка (Docker Compose: PostgreSQL 18 + Java 25 Backend)
 cp .env.example .env
 docker compose up -d --build
-psql -U postgres -d goalgrid -f db/setup.sql
 
-# Разгръщане в стандартен Kubernetes (k8s) клъстер на Rocky Linux VM
-kubectl apply -f k8s/
-kubectl get pods,svc,ingress -n goalgrid
+# Стартиране на всички JUnit 5 unit тестове и пакетиране на shaded JAR
+mvn -B test package
 
-# Стартиране на всички JUnit 5 unit тестове с една команда
-mvn test
+# (Ако нямате локален Maven/JDK 25 — през официалния Docker образ)
+docker run --rm -v "$(pwd):/workspace" -w /workspace maven:3.9-eclipse-temurin-25 mvn -B test package
+
+# Проверка на health endpoint
+curl http://localhost:8080/api/health
 ```
